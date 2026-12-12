@@ -1,18 +1,14 @@
 <script setup lang="ts">
 /**
- * Màn Người dùng — list + khóa tạm / vĩnh viễn / mở khóa.
+ * Màn Người dùng (Phase 2).
  *
- * API:
- * - GET  /api/identity/users
- * - POST /api/platform/users/{id}/lock
- * - POST /api/platform/users/{id}/unlock
- *
- * UX:
- * - Nút "Mở khóa" chỉ khi đang khóa (tắt hoặc còn lockoutEnd)
- * - Modal giữa màn + LockDatePicker (lịch tháng, không datetime-local)
+ * API: GET /api/identity/users · POST .../lock · POST .../unlock
+ * UX: Khóa chỉ khi active; Mở khóa chỉ khi đang khóa; modal + LockDatePicker
+ * UI: bảng skin cyber, scrollbar mỏng trong table-wrap, không để hàng opacity:0 vĩnh viễn
  */
-import { ref, watch, onMounted, computed } from 'vue'
+import { ref, watch, onMounted, computed, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { staggerIn, modalIn } from '@/utils/motion'
 import {
   getUsers,
   lockUser,
@@ -33,8 +29,26 @@ const error = ref('')
 const busyId = ref<string | null>(null)
 
 const lockTarget = ref<IdentityUserDto | null>(null)
-/** Ngày/giờ local do lịch chọn */
 const lockDate = ref<Date | null>(null)
+const modalRoot = ref<HTMLElement | null>(null)
+const modalPanel = ref<HTMLElement | null>(null)
+
+/** Sau load: bật class .is-ready để hàng hiện (kèm stagger nếu có motion) */
+const tableReady = ref(false)
+
+watch(items, async () => {
+  tableReady.value = false
+  await nextTick()
+  tableReady.value = true
+  await nextTick()
+  staggerIn('.table-wrap tbody tr')
+})
+
+watch(lockTarget, async (v) => {
+  if (!v) return
+  await nextTick()
+  modalIn(modalRoot.value, modalPanel.value)
+})
 
 async function load() {
   loading.value = true
@@ -84,7 +98,6 @@ function next() {
 function isAdminRow(u: IdentityUserDto) {
   return u.userName.toLowerCase() === 'admin'
 }
-
 function isTemporarilyLocked(u: IdentityUserDto) {
   return !!(u.lockoutEnd && new Date(u.lockoutEnd) > new Date())
 }
@@ -93,7 +106,6 @@ function isTemporarilyLocked(u: IdentityUserDto) {
 function isLocked(u: IdentityUserDto) {
   return !u.isActive || isTemporarilyLocked(u)
 }
-
 function statusLabel(u: IdentityUserDto) {
   if (!u.isActive) return t('users.inactive')
   if (isTemporarilyLocked(u)) {
@@ -103,15 +115,13 @@ function statusLabel(u: IdentityUserDto) {
   }
   return t('users.active')
 }
-
 function statusClass(u: IdentityUserDto) {
   return isLocked(u) ? 'off' : 'on'
 }
 
-const lockSummary = computed(() => {
-  if (!lockDate.value) return ''
-  return lockDate.value.toLocaleString()
-})
+const lockSummary = computed(() =>
+  lockDate.value ? lockDate.value.toLocaleString() : '',
+)
 
 function openLockPanel(u: IdentityUserDto) {
   if (isAdminRow(u)) {
@@ -125,7 +135,6 @@ function openLockPanel(u: IdentityUserDto) {
   lockDate.value = d
   error.value = ''
 }
-
 function closeLockPanel() {
   lockTarget.value = null
   lockDate.value = null
@@ -207,54 +216,53 @@ async function doUnlock(u: IdentityUserDto) {
     <p v-if="error" class="err" role="alert">{{ error }}</p>
     <p v-if="loading" class="muted">{{ t('users.loading') }}</p>
 
-    <div v-else class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>{{ t('users.colUser') }}</th>
-            <th>{{ t('users.colEmail') }}</th>
-            <th>{{ t('users.colActive') }}</th>
-            <th>{{ t('users.colActions') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="u in items" :key="u.id">
-            <td class="mono">{{ u.userName }}</td>
-            <td>{{ u.email }}</td>
-            <td>
-              <span class="pill" :class="statusClass(u)">
-                {{ statusLabel(u) }}
-              </span>
-            </td>
-            <td class="actions">
-              <!-- Chưa khóa → chỉ Khóa -->
-              <button
-                v-if="!isLocked(u)"
-                type="button"
-                class="btn-row"
-                :disabled="busyId === u.id || isAdminRow(u)"
-                @click="openLockPanel(u)"
-              >
-                {{ t('users.lock') }}
-              </button>
-
-              <!-- Đang khóa → chỉ Mở khóa -->
-              <button
-                v-if="isLocked(u)"
-                type="button"
-                class="btn-row btn-unlock"
-                :disabled="busyId === u.id || isAdminRow(u)"
-                @click="doUnlock(u)"
-              >
-                {{ t('users.unlock') }}
-              </button>
-            </td>
-          </tr>
-          <tr v-if="!items.length">
-            <td colspan="4" class="muted">{{ t('users.empty') }}</td>
-          </tr>
-        </tbody>
-      </table>
+    <div v-else class="table-shell" :class="{ ready: tableReady }">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>{{ t('users.colUser') }}</th>
+              <th>{{ t('users.colEmail') }}</th>
+              <th>{{ t('users.colActive') }}</th>
+              <th>{{ t('users.colActions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="u in items" :key="u.id">
+              <td class="mono user-cell">{{ u.userName }}</td>
+              <td class="email-cell">{{ u.email }}</td>
+              <td>
+                <span class="pill" :class="statusClass(u)">
+                  {{ statusLabel(u) }}
+                </span>
+              </td>
+              <td class="actions">
+                <button
+                  v-if="!isLocked(u)"
+                  type="button"
+                  class="btn-row"
+                  :disabled="busyId === u.id || isAdminRow(u)"
+                  @click="openLockPanel(u)"
+                >
+                  {{ t('users.lock') }}
+                </button>
+                <button
+                  v-if="isLocked(u)"
+                  type="button"
+                  class="btn-row btn-unlock"
+                  :disabled="busyId === u.id || isAdminRow(u)"
+                  @click="doUnlock(u)"
+                >
+                  {{ t('users.unlock') }}
+                </button>
+              </td>
+            </tr>
+            <tr v-if="!items.length">
+              <td colspan="4" class="empty">{{ t('users.empty') }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
 
     <div class="pager">
@@ -270,11 +278,13 @@ async function doUnlock(u: IdentityUserDto) {
     <Teleport to="body">
       <div
         v-if="lockTarget"
+        ref="modalRoot"
         class="modal-root"
         role="presentation"
         @click.self="closeLockPanel"
       >
         <div
+          ref="modalPanel"
           class="modal"
           role="dialog"
           aria-modal="true"
@@ -285,15 +295,11 @@ async function doUnlock(u: IdentityUserDto) {
             <h2>{{ t('users.lockTitle', { name: lockTarget.userName }) }}</h2>
             <p class="hint">{{ t('users.lockHint') }}</p>
           </header>
-
           <div class="modal-body">
             <p class="field-label">{{ t('users.lockUntil') }}</p>
             <LockDatePicker v-model="lockDate" />
-            <p v-if="lockSummary" class="summary mono">
-              → {{ lockSummary }}
-            </p>
+            <p v-if="lockSummary" class="summary mono">→ {{ lockSummary }}</p>
           </div>
-
           <footer class="modal-foot">
             <button
               type="button"
@@ -345,7 +351,7 @@ async function doUnlock(u: IdentityUserDto) {
 }
 
 .lede {
-  margin: 0.4rem 0 1.35rem;
+  margin: 0.4rem 0 1.25rem;
   color: var(--mute);
   font-size: 0.9rem;
 }
@@ -364,7 +370,7 @@ async function doUnlock(u: IdentityUserDto) {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 0.6rem 0.8rem;
-  background: var(--panel);
+  background: var(--panel-solid, var(--panel));
   color: var(--text);
   font-family: var(--font-mono);
   font-size: 0.85rem;
@@ -373,7 +379,7 @@ async function doUnlock(u: IdentityUserDto) {
 .search:focus {
   outline: none;
   border-color: var(--cyan);
-  box-shadow: 0 0 0 1px rgba(0, 229, 255, 0.25);
+  box-shadow: 0 0 0 1px rgba(0, 240, 255, 0.25);
 }
 
 .meta {
@@ -382,58 +388,123 @@ async function doUnlock(u: IdentityUserDto) {
   color: var(--mute);
 }
 
-.table-wrap {
+/* Khung bảng: không để scrollbar body xấu */
+.table-shell {
+  border-radius: var(--radius-lg, 12px);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  background: var(--panel-solid, var(--panel));
+  box-shadow: var(--shadow-panel, 0 12px 40px rgba(0, 0, 0, 0.35));
+  overflow: hidden;
+}
+
+.table-wrap {
+  max-height: min(56vh, 520px);
   overflow: auto;
-  background: var(--panel);
+  /* Firefox */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 240, 255, 0.35) transparent;
+}
+
+/* Chrome / Edge — scrollbar mỏng cyber */
+.table-wrap::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.table-wrap::-webkit-scrollbar-track {
+  background: transparent;
+}
+.table-wrap::-webkit-scrollbar-thumb {
+  background: rgba(0, 240, 255, 0.28);
+  border-radius: 99px;
+}
+.table-wrap::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 240, 255, 0.5);
 }
 
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
 }
 
 th,
 td {
-  padding: 0.7rem 0.9rem;
+  padding: 0.75rem 1rem;
   text-align: left;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid rgba(0, 229, 255, 0.1);
 }
 
 th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   font-family: var(--font-mono);
-  font-size: 0.66rem;
-  letter-spacing: 0.07em;
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--mute);
-  background: rgba(0, 0, 0, 0.25);
+  background: linear-gradient(180deg, var(--panel-2, #141c2e), var(--panel-solid, #0c1220));
+  border-bottom: 1px solid var(--line);
+}
+
+tbody tr {
+  transition: background 0.15s ease;
+}
+
+tbody tr:hover td {
+  background: rgba(0, 240, 255, 0.04);
+}
+
+tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* Chỉ ẩn nhẹ lúc chưa ready — không để 0 mãi nếu motion lỗi */
+.table-shell:not(.ready) tbody tr {
+  opacity: 0.35;
+}
+.table-shell.ready tbody tr {
+  opacity: 1;
 }
 
 .mono {
   font-family: var(--font-mono);
 }
 
+.user-cell {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.email-cell {
+  color: var(--mute);
+  font-size: 0.86rem;
+}
+
 .pill {
   display: inline-block;
+  max-width: 220px;
   font-family: var(--font-mono);
-  font-size: 0.68rem;
-  padding: 0.22rem 0.5rem;
+  font-size: 0.66rem;
+  padding: 0.28rem 0.55rem;
   border-radius: 999px;
   border: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
 }
 
 .pill.on {
   color: var(--cyan);
-  border-color: rgba(0, 229, 255, 0.4);
-  background: rgba(0, 229, 255, 0.06);
+  border-color: rgba(0, 240, 255, 0.4);
+  background: rgba(0, 240, 255, 0.08);
 }
 
 .pill.off {
   color: var(--danger);
   border-color: rgba(255, 77, 109, 0.4);
-  background: rgba(255, 77, 109, 0.06);
+  background: rgba(255, 77, 109, 0.08);
 }
 
 .actions {
@@ -444,35 +515,35 @@ th {
 
 .btn-row {
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   border: 1px solid var(--line);
   background: transparent;
   color: var(--cyan);
-  padding: 0.3rem 0.55rem;
+  padding: 0.32rem 0.55rem;
   border-radius: var(--radius);
   cursor: pointer;
 }
 
 .btn-row:hover:not(:disabled) {
   border-color: var(--cyan);
-  background: rgba(0, 229, 255, 0.08);
+  background: rgba(0, 240, 255, 0.1);
 }
 
 .btn-unlock {
   color: var(--text);
-  border-color: var(--line);
-}
-
-.btn-unlock:hover:not(:disabled) {
-  border-color: var(--mute);
-  color: var(--cyan);
 }
 
 .btn-row:disabled {
   opacity: 0.35;
   cursor: not-allowed;
+}
+
+.empty {
+  text-align: center;
+  color: var(--mute);
+  padding: 1.5rem !important;
 }
 
 .err {
@@ -495,7 +566,7 @@ th {
 
 .pager button {
   border: 1px solid var(--line);
-  background: var(--panel);
+  background: var(--panel-solid, var(--panel));
   color: var(--text);
   font-family: var(--font-mono);
   font-size: 0.75rem;
@@ -514,7 +585,7 @@ th {
   color: var(--cyan);
 }
 
-/* ---- Modal ---- */
+/* Modal */
 .modal-root {
   position: fixed;
   inset: 0;
@@ -524,22 +595,24 @@ th {
   padding: 1rem;
   background: rgba(2, 6, 12, 0.78);
   backdrop-filter: blur(4px);
-  animation: fade-in 0.18s ease;
+  /* Khóa scroll body khi mở modal */
+  overscroll-behavior: contain;
 }
 
 .modal {
   width: min(420px, 100%);
   max-height: min(92vh, 720px);
   overflow: auto;
-  background: var(--panel);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 240, 255, 0.35) transparent;
+  background: var(--panel-solid, var(--panel));
   border: 1px solid var(--line);
-  border-radius: calc(var(--radius) + 2px);
+  border-radius: var(--radius-lg, 12px);
   box-shadow:
-    0 0 0 1px rgba(0, 229, 255, 0.08),
+    0 0 0 1px rgba(0, 240, 255, 0.08),
     0 24px 64px rgba(0, 0, 0, 0.55);
   display: flex;
   flex-direction: column;
-  animation: rise 0.22s ease;
 }
 
 .modal-head {
@@ -550,7 +623,7 @@ th {
 .modal-head h2 {
   margin: 0.25rem 0 0.45rem;
   font-family: var(--font-display);
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 600;
   color: var(--text);
 }
@@ -607,11 +680,11 @@ th {
 .btn-primary {
   border-color: var(--cyan);
   color: var(--cyan);
-  background: rgba(0, 229, 255, 0.1);
+  background: rgba(0, 240, 255, 0.1);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: rgba(0, 229, 255, 0.18);
+  background: rgba(0, 240, 255, 0.18);
 }
 
 .btn-danger {
@@ -629,30 +702,10 @@ th {
   cursor: not-allowed;
 }
 
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes rise {
-  from {
-    opacity: 0.85;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .modal-root,
-  .modal {
-    animation: none;
+  .table-shell:not(.ready) tbody tr,
+  .table-shell.ready tbody tr {
+    opacity: 1;
   }
 }
 </style>

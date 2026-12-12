@@ -1,21 +1,55 @@
-/* Cyber control-plane tokens */
+/**
+ * Design tokens — Platform Admin (cyber control plane).
+ *
+ * - Màu, font, shadow, radius dùng chung toàn SPA
+ * - Keyframes strip / blob (layout & login dùng lại)
+ * - Font: Orbitron (display), Manrope (body), JetBrains Mono (data)
+ *
+ * Không chứa component style — chỉ biến :root + reset nhẹ.
+ */
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600&display=swap');
+
 :root {
-  --void: #05070d;
-  --panel: #0c111c;
-  --panel-2: #121826;
-  --grid: rgba(0, 229, 255, 0.06);
-  --line: rgba(0, 229, 255, 0.22);
-  --text: #e6f7ff;
-  --mute: #7a8fa3;
-  --cyan: #00e5ff;
-  --magenta: #ff2bd6;
+  /* Nền & panel */
+  --void: #03050a;
+  --void-2: #070b14;
+  --panel: rgba(12, 18, 32, 0.92);
+  --panel-solid: #0c1220;
+  --panel-2: #141c2e;
+  --panel-3: #1a2438;
+
+  /* Lưới / viền */
+  --grid: rgba(0, 245, 255, 0.07);
+  --line: rgba(0, 229, 255, 0.28);
+  --line-strong: rgba(0, 245, 255, 0.45);
+
+  /* Chữ & accent */
+  --text: #eef9ff;
+  --mute: #8ba3b8;
+  --cyan: #00f0ff;
+  --cyan-dim: #00b8c9;
+  --magenta: #ff3d9a;
+  --violet: #8b5cff;
   --warn: #ffc14a;
   --danger: #ff4d6d;
-  --radius: 4px;
-  --font-display: 'IBM Plex Mono', ui-monospace, monospace;
-  --font-body: 'IBM Plex Sans', system-ui, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
-  --glow: 0 0 24px rgba(0, 229, 255, 0.25);
+  --ok: #3dffb5;
+
+  /* Hình học & type */
+  --radius: 8px;
+  --radius-lg: 14px;
+  --font-display: 'Orbitron', 'IBM Plex Mono', monospace;
+  --font-body: 'Manrope', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Hiệu ứng */
+  --glow: 0 0 28px rgba(0, 240, 255, 0.28);
+  --glow-mag: 0 0 28px rgba(255, 61, 154, 0.22);
+  --shadow-panel: 0 12px 40px rgba(0, 0, 0, 0.45);
+
+  /* Motion timing */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 160ms;
+  --dur: 280ms;
 }
 
 *,
@@ -24,11 +58,16 @@
   box-sizing: border-box;
 }
 
-html,
+html {
+  scrollbar-gutter: stable;
+}
 body,
 #app {
   margin: 0;
   min-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 240, 255, 0.25) transparent;
 }
 
 body {
@@ -45,4 +84,44 @@ a {
 
 button {
   font-family: inherit;
+}
+
+/* Strip gradient chạy ngang (AdminLayout) */
+@keyframes strip-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+/* Chấm nav active */
+@keyframes pulse-glow {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Blob nền main */
+@keyframes float-a {
+  from {
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    transform: translate(24px, -30px) scale(1.06);
+  }
+}
+
+@keyframes float-b {
+  from {
+    transform: translate(0, 0);
+  }
+  to {
+    transform: translate(-20px, 18px);
+  }
 }
